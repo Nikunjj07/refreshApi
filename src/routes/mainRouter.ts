@@ -2,7 +2,7 @@ import { Router } from "express";
 import { PrismaClient } from "../generated/prisma/client";
 import bcrypt from "bcrypt"
 import { loginUser, registerUser } from "../models";
-import { sign } from "jsonwebtoken"
+import { sign, verify } from "jsonwebtoken"
 
 const mainRouter = Router();
 
@@ -42,8 +42,10 @@ mainRouter.post("/register",async(req,res)=>{
                 password:hashedPassword
             }
         })
-        const token = sign({id:user.id},process.env.JWT_SECRET || "")
+        const token = sign({id:user.id},process.env.JWT_SECRET || "",{expiresIn:"30m"}) //short lived tokens
+        const refreshTokens = sign({id:user.id},process.env.REFRESH_JWT_SECRET || "",{expiresIn:"7d"} )
         res.cookie("token", token)
+        res.cookie("refreshTokens",refreshTokens)
         return res.json({
             message:"user registered!"
         })
@@ -88,8 +90,10 @@ mainRouter.post("/login",async(req,res)=>{
                 message:"Incorrect Password"
             })
         }
-        const token = sign({id:user.id},process.env.JWT_SECRET || "")
-        res.cookie("token", token)
+        const token = sign({id:user.id},process.env.JWT_SECRET || "");
+        const refreshToken = sign({id:user.id},process.env.REFRESH_JWT_SECRET || "",{expiresIn:"7d"} );
+        res.cookie("refreshToken",refreshToken);
+        res.cookie("token", token);
         return res.json({
             message:"user logged in!"
         })
@@ -101,9 +105,26 @@ mainRouter.post("/login",async(req,res)=>{
     }
 })
 
-mainRouter.post("/refresh",(req,res)=>{
+interface RefreshPayload {
+  id: number;
+  iat: number;
+  exp: number;
+}
+
+mainRouter.post("/refresh",async(req,res)=>{
+    if(req.cookies?.refreshToken){
+
+        const refreshToken = req.cookies?.refreshToken;
+        const decoded = verify(refreshToken,process.env.REFRESH_JWT_SECRET || "") as RefreshPayload
+
+        const newToken = sign({id:decoded.id}, process.env.JWT_SECRET || "")
+        res.cookie("token",newToken);
+        return res.json({
+            message:"Token Refreshed!"
+        })
+    }
     return res.json({
-        message:"token refreshed!"
+        message:"Failed"
     })
 })
 
